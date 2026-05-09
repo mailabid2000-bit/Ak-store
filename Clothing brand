@@ -1,0 +1,399 @@
+index.html
+import React, { useState, useEffect } from 'react';
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from 'firebase/auth';
+import { getFirestore, collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, addDoc } from 'firebase/firestore';
+import { ShoppingBag, MessageSquare, X, Settings, Plus, Image as ImageIcon, Save, LogOut, Trash2, Lock, Send, Star } from 'lucide-react';
+
+// --- Firebase Configuration ---
+const firebaseConfig = JSON.parse(__firebase_config);
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'ak-store-mobile-v1';
+
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [products, setProducts] = useState([]);
+  const [cartCount, setCartCount] = useState(0);
+  const [isAdminMode, setIsAdminMode] = useState(false);
+  const [showAdminTrigger, setShowAdminTrigger] = useState(false); 
+  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
+  const [isAdminCreateModalOpen, setIsAdminCreateModalOpen] = useState(false);
+  const [adminPassword, setAdminPassword] = useState('');
+  const [isMessageModalOpen, setIsMessageModalOpen] = useState(false);
+  const [toast, setToast] = useState({ show: false, message: '' });
+  
+  // Feedback State
+  const [feedback, setFeedback] = useState({ name: '', message: '', rating: 5 });
+  const [isSubmittingFeedback, setIsSubmittingFeedback] = useState(false);
+
+  const [heroData, setHeroData] = useState({
+    title: "Modern Essentials for Every Lifestyle.",
+    subtitle: "New Collection 2026",
+    imageUrl: "https://images.unsplash.com/photo-1441986300917-64674bd600d8?q=80&w=2070"
+  });
+
+  const [newProduct, setNewProduct] = useState({
+    name: '',
+    price: '',
+    color: '',
+    image: '',
+    sizes: ['S', 'M', 'L', 'XL']
+  });
+
+  const SECURE_PASSWORD = "Abid4515";
+
+  useEffect(() => {
+    const initAuth = async () => {
+      if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+        await signInWithCustomToken(auth, __initial_auth_token);
+      } else {
+        await signInAnonymously(auth);
+      }
+    };
+    initAuth();
+    const unsubscribe = onAuthStateChanged(auth, setUser);
+    return () => unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+
+    const productsRef = collection(db, 'artifacts', appId, 'public', 'data', 'products');
+    const unsubscribeProducts = onSnapshot(productsRef, (snapshot) => {
+      const prods = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      setProducts(prods);
+    }, (error) => console.error("Firestore Error:", error));
+
+    const heroRef = doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'hero');
+    const unsubscribeHero = onSnapshot(heroRef, (doc) => {
+      if (doc.exists()) setHeroData(doc.data());
+    });
+
+    return () => {
+      unsubscribeProducts();
+      unsubscribeHero();
+    };
+  }, [user]);
+
+  const showToast = (msg) => {
+    setToast({ show: true, message: msg });
+    setTimeout(() => setToast({ show: false, message: '' }), 3000);
+  };
+
+  const handlePasswordSubmit = (e) => {
+    e.preventDefault();
+    if (adminPassword === SECURE_PASSWORD) {
+      setShowAdminTrigger(true);
+      setIsPasswordModalOpen(false);
+      showToast("Access granted");
+      setAdminPassword('');
+    } else {
+      showToast("Incorrect password");
+      setAdminPassword('');
+    }
+  };
+
+  const handleFeedbackSubmit = async (e) => {
+    e.preventDefault();
+    if (!feedback.message) return;
+    setIsSubmittingFeedback(true);
+    try {
+      await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'feedback'), {
+        ...feedback,
+        timestamp: new Date().toISOString(),
+        userId: user?.uid || 'anon'
+      });
+      showToast("Thank you for your feedback");
+      setFeedback({ name: '', message: '', rating: 5 });
+    } catch (e) {
+      showToast("Error sending feedback");
+    } finally {
+      setIsSubmittingFeedback(false);
+    }
+  };
+
+  const updateProduct = async (id, field, value) => {
+    const prodRef = doc(db, 'artifacts', appId, 'public', 'data', 'products', id);
+    await updateDoc(prodRef, { [field]: field === 'price' ? Number(value) : value });
+  };
+
+  const deleteProduct = async (id) => {
+    const prodRef = doc(db, 'artifacts', appId, 'public', 'data', 'products', id);
+    await deleteDoc(prodRef);
+    showToast("Product deleted");
+  };
+
+  const handleSaveNewProduct = async (e) => {
+    e.preventDefault();
+    if (!newProduct.name || !newProduct.price || !newProduct.image) {
+      showToast("Fill required fields");
+      return;
+    }
+    await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'products'), {
+      ...newProduct,
+      price: Number(newProduct.price),
+      sizes: typeof newProduct.sizes === 'string' ? newProduct.sizes.split(',').map(s => s.trim()) : newProduct.sizes
+    });
+    setIsAdminCreateModalOpen(false);
+    setNewProduct({ name: '', price: '', color: '', image: '', sizes: ['S', 'M', 'L', 'XL'] });
+    showToast("Product published");
+  };
+
+  const updateHero = async (field, value) => {
+    const heroRef = doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'hero');
+    await updateDoc(heroRef, { [field]: value });
+  };
+
+  return (
+    <div className="min-h-screen bg-white text-gray-900 font-sans selection:bg-black selection:text-white w-full overflow-x-hidden">
+      
+      {showAdminTrigger && (
+        <button 
+          onClick={() => setIsAdminMode(!isAdminMode)}
+          className="fixed bottom-6 right-6 z-[100] bg-black text-white p-5 rounded-full shadow-2xl active:scale-90 transition flex items-center gap-2 font-bold text-xs uppercase tracking-widest border-2 border-white/20 touch-none"
+        >
+          {isAdminMode ? <LogOut size={20} /> : <Settings size={20} />}
+          <span className="hidden sm:inline">{isAdminMode ? 'Exit Admin' : 'Admin Panel'}</span>
+        </button>
+      )}
+
+      {/* Navigation */}
+      <nav className="sticky top-0 z-50 bg-white/80 backdrop-blur-md border-b border-gray-100 px-4 md:px-6 py-4">
+        <div className="max-w-7xl mx-auto flex justify-between items-center">
+          <h1 
+            onDoubleClick={() => {
+              if (!showAdminTrigger) setIsPasswordModalOpen(true);
+              else showToast("Admin already enabled");
+            }}
+            className="text-xl md:text-2xl font-black tracking-tight cursor-pointer select-none active:opacity-50"
+          >
+            AK STORE
+          </h1>
+          
+          <div className="hidden md:flex space-x-8 text-[10px] font-bold uppercase tracking-[0.2em]">
+            <a href="#shop" className="hover:opacity-50 transition">Shop</a>
+            <a href="#" className="hover:opacity-50 transition">Journal</a>
+            <a href="#" className="hover:opacity-50 transition">About</a>
+          </div>
+          <div className="flex items-center space-x-4 md:space-x-6">
+            <button onClick={() => setIsMessageModalOpen(true)} className="p-2 active:scale-90 transition">
+              <MessageSquare size={20} />
+            </button>
+            <div className="relative p-2 active:scale-90 transition">
+              <ShoppingBag size={20} />
+              {cartCount > 0 && (
+                <span className="absolute top-1 right-1 bg-black text-white text-[9px] w-4 h-4 rounded-full flex items-center justify-center font-bold">
+                  {cartCount}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      </nav>
+
+      {/* Password Modal */}
+      {isPasswordModalOpen && (
+        <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-300">
+          <div className="bg-white rounded-[2rem] w-full max-w-sm p-8 md:p-10 relative shadow-2xl text-center">
+            <button onClick={() => setIsPasswordModalOpen(false)} className="absolute top-6 right-6 text-gray-300 active:text-black transition p-2">
+              <X size={20} />
+            </button>
+            <div className="w-16 h-16 bg-gray-50 rounded-full flex items-center justify-center mx-auto mb-6">
+              <Lock size={24} className="text-black" />
+            </div>
+            <h2 className="text-xl md:text-2xl font-bold mb-2 tracking-tight">STAFF ACCESS</h2>
+            <p className="text-gray-400 text-[10px] uppercase tracking-widest font-bold mb-6">Verification Required</p>
+            <form onSubmit={handlePasswordSubmit} className="space-y-4">
+              <input 
+                type="password"
+                className="w-full bg-gray-50 rounded-xl px-6 py-5 outline-none border-2 border-transparent focus:border-black transition-all text-center text-lg tracking-widest"
+                placeholder="••••"
+                value={adminPassword}
+                onChange={(e) => setAdminPassword(e.target.value)}
+              />
+              <button className="w-full bg-black text-white py-5 rounded-xl font-bold uppercase tracking-[0.2em] text-[10px] active:bg-gray-800 transition">
+                Authenticate
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Hero Section */}
+      <header className="relative min-h-[70vh] md:h-[85vh] flex items-center justify-center overflow-hidden bg-gray-100">
+        <img src={heroData.imageUrl} alt="Hero" className="absolute inset-0 w-full h-full object-cover opacity-70" />
+        <div className="relative z-10 text-center px-6 max-w-4xl">
+          {isAdminMode ? (
+            <div className="bg-white/95 p-6 md:p-8 rounded-[2rem] backdrop-blur shadow-2xl space-y-4 border border-black/5 animate-in zoom-in-95 duration-300">
+              <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-blue-600 mb-1">Header Editor</p>
+              <input 
+                className="w-full p-2 border-b border-gray-100 text-center text-2xl md:text-4xl font-bold tracking-tight focus:border-black outline-none bg-transparent"
+                value={heroData.title}
+                onChange={(e) => updateHero('title', e.target.value)}
+              />
+              <input 
+                className="w-full p-2 border-b border-gray-100 text-center text-[9px] uppercase tracking-widest focus:border-black outline-none bg-transparent"
+                value={heroData.subtitle}
+                onChange={(e) => updateHero('subtitle', e.target.value)}
+              />
+              <div className="flex items-center gap-2 text-[10px] text-gray-400 bg-gray-50 p-2 rounded-lg">
+                <ImageIcon size={14}/>
+                <input 
+                  className="flex-1 bg-transparent font-mono outline-none"
+                  value={heroData.imageUrl}
+                  onChange={(e) => updateHero('imageUrl', e.target.value)}
+                />
+              </div>
+            </div>
+          ) : (
+            <>
+              <span className="uppercase tracking-[0.3em] text-[10px] mb-4 block font-bold text-gray-700">{heroData.subtitle}</span>
+              <h2 className="text-4xl md:text-8xl font-black mb-8 leading-[1.1] tracking-tighter text-balance">
+                {heroData.title}
+              </h2>
+              <a href="#shop" className="inline-block bg-black text-white px-10 py-5 rounded-full text-[10px] font-bold uppercase tracking-widest active:scale-95 transition-all shadow-xl">
+                Explore Drop
+              </a>
+            </>
+          )}
+        </div>
+      </header>
+
+      {/* Product Catalog */}
+      <section id="shop" className="max-w-7xl mx-auto px-6 py-16 md:py-24">
+        <div className="flex justify-between items-center mb-12 border-b border-gray-100 pb-8">
+          <h3 className="text-2xl md:text-4xl font-bold tracking-tight italic uppercase">Catalog</h3>
+          {isAdminMode && (
+            <button 
+              onClick={() => setIsAdminCreateModalOpen(true)}
+              className="flex items-center gap-2 bg-blue-600 text-white px-5 py-3 rounded-full text-[9px] font-bold uppercase tracking-widest active:scale-95 transition shadow-lg"
+            >
+              <Plus size={14} /> Add
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-10 gap-y-16">
+          {products.map((product) => (
+            <div key={product.id} className="group flex flex-col h-full">
+              <div className="aspect-[3/4] bg-gray-50 rounded-[1.5rem] overflow-hidden relative mb-6 border border-gray-100 shadow-sm">
+                <img src={product.image} alt={product.name} className="w-full h-full object-cover" />
+                {isAdminMode && (
+                  <div className="absolute inset-0 bg-black/70 backdrop-blur-sm p-6 flex flex-col justify-center gap-3">
+                    <button onClick={() => deleteProduct(product.id)} className="absolute top-4 right-4 text-white/50 active:text-red-400 p-2">
+                      <Trash2 size={20} />
+                    </button>
+                    <textarea 
+                      className="w-full bg-white/10 text-white p-3 rounded-xl border border-white/20 text-[9px] font-mono outline-none h-20 resize-none"
+                      value={product.image}
+                      onChange={(e) => updateProduct(product.id, 'image', e.target.value)}
+                    />
+                  </div>
+                )}
+              </div>
+
+              {isAdminMode ? (
+                <div className="space-y-3 bg-blue-50/30 p-4 rounded-2xl border border-blue-100/50">
+                  <input className="w-full bg-transparent font-bold text-base border-b border-blue-200 outline-none" value={product.name} onChange={(e) => updateProduct(product.id, 'name', e.target.value)} />
+                  <div className="flex justify-between items-center">
+                    <input className="w-20 bg-transparent text-[10px] text-gray-500 border-b border-blue-200 outline-none" value={product.color} onChange={(e) => updateProduct(product.id, 'color', e.target.value)} />
+                    <input type="number" className="w-16 bg-transparent border-b border-blue-200 text-right outline-none font-bold text-base" value={product.price} onChange={(e) => updateProduct(product.id, 'price', e.target.value)} />
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="flex justify-between items-start mb-4 px-1">
+                    <div>
+                      <h4 className="font-bold text-lg tracking-tight mb-0.5">{product.name}</h4>
+                      <p className="text-gray-400 text-xs font-medium">{product.color}</p>
+                    </div>
+                    <span className="font-bold text-lg tracking-tighter text-gray-800">${product.price}</span>
+                  </div>
+                  <div className="mt-auto px-1">
+                    <div className="flex gap-2 mb-4 flex-wrap">
+                      {(product.sizes || ['S', 'M', 'L']).map(size => (
+                        <button key={size} className="w-9 h-9 rounded-xl border border-gray-200 flex items-center justify-center text-[10px] font-bold active:bg-black active:text-white transition-all">{size}</button>
+                      ))}
+                    </div>
+                    <button onClick={() => { setCartCount(c => c + 1); showToast(`Added ${product.name}`); }} className="w-full bg-black text-white py-4 rounded-xl font-bold uppercase tracking-[0.2em] text-[10px] active:scale-95 transition shadow-md">Add to bag</button>
+                  </div>
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Brand Feedback Section */}
+      <section className="bg-gray-900 py-24 px-6 md:py-32">
+        <div className="max-w-4xl mx-auto">
+          <div className="text-center mb-16">
+            <span className="text-blue-500 text-[10px] font-bold uppercase tracking-[0.4em] block mb-4">Community Voice</span>
+            <h3 className="text-3xl md:text-5xl font-bold text-white tracking-tighter">Share Your Experience.</h3>
+            <p className="text-gray-400 text-sm mt-4 max-w-md mx-auto">We value your thoughts on our collection and service. Help us evolve.</p>
+          </div>
+
+          <div className="bg-white/5 border border-white/10 rounded-[3rem] p-8 md:p-12 backdrop-blur-md">
+            <form onSubmit={handleFeedbackSubmit} className="space-y-8">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="space-y-2">
+                  <label className="text-white/40 text-[10px] font-bold uppercase tracking-widest ml-1">Your Name (Optional)</label>
+                  <input 
+                    className="w-full bg-white/5 border border-white/10 rounded-2xl px-6 py-4 text-white text-sm focus:border-white/30 outline-none transition"
+                    value={feedback.name}
+                    onChange={(e) => setFeedback({...feedback, name: e.target.value})}
+                    placeholder="Guest"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-white/40 text-[10px] font-bold uppercase tracking-widest ml-1">Rating</label>
+                  <div className="flex gap-2 bg-white/5 border border-white/10 rounded-2xl p-4">
+                    {[1, 2, 3, 4, 5].map((num) => (
+                      <button 
+                        key={num}
+                        type="button"
+                        onClick={() => setFeedback({...feedback, rating: num})}
+                        className={`transition-all ${feedback.rating >= num ? 'text-yellow-400 scale-110' : 'text-white/10 hover:text-white/30'}`}
+                      >
+                        <Star size={20} fill={feedback.rating >= num ? "currentColor" : "none"} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-white/40 text-[10px] font-bold uppercase tracking-widest ml-1">Your Message</label>
+                <textarea 
+                  required
+                  rows={4}
+                  className="w-full bg-white/5 border border-white/10 rounded-[2rem] px-6 py-6 text-white text-sm focus:border-white/30 outline-none transition resize-none"
+                  value={feedback.message}
+                  onChange={(e) => setFeedback({...feedback, message: e.target.value})}
+                  placeholder="Tell us about the fit, quality, or your shopping experience..."
+                />
+              </div>
+
+              <button 
+                disabled={isSubmittingFeedback}
+                className="w-full bg-white text-black py-6 rounded-[2rem] font-bold uppercase tracking-[0.3em] text-[10px] active:scale-95 transition-all shadow-2xl flex items-center justify-center gap-3 disabled:opacity-50"
+              >
+                {isSubmittingFeedback ? 'Sending...' : <><Send size={16} /> Submit Feedback</>}
+              </button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      {/* Footer */}
+      <footer className="bg-white pt-24 pb-12 px-6 border-t border-gray-100">
+        <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-16 mb-24">
+          <div>
+            <h1 className="text-2xl font-black mb-6 tracking-tight italic">AK STORE</h1>
+            <p className="text-gray-400 text-xs font-medium leading-relaxed max-w-xs">Sustainable minimalism crafted for the modern individual. Quality over quantity.</p>
+          </div>
+          <div className="space-y-6">
+            <h5 className="text-[10px] font-bold uppercase tracking-widest text-gray-300">Newsletter</h5>
+            <div className="flex gap-2 bg-gray-50 p-2 rounded-2xl border border-
